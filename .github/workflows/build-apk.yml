@@ -9,13 +9,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
-    defaults:
-      run:
-        working-directory: All-in-one-downloader-
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Find project folder
+        id: find
+        run: |
+          FILE=$(find . -name package.json -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "package.json नहीं मिली, फाइलें रिपॉज़िटरी में सही जगह नहीं हैं"
+            exit 1
+          fi
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> $GITHUB_OUTPUT
+          echo "प्रोजेक्ट फोल्डर मिला: $DIR"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -29,9 +37,11 @@ jobs:
           java-version: 21
 
       - name: Install dependencies
+        working-directory: ${{ steps.find.outputs.dir }}
         run: npm install
 
       - name: Setup Capacitor (first run only)
+        working-directory: ${{ steps.find.outputs.dir }}
         run: |
           if [ ! -d "android" ]; then
             npm install @capacitor/core @capacitor/cli @capacitor/android
@@ -42,13 +52,15 @@ jobs:
           fi
 
       - name: Build web app
+        working-directory: ${{ steps.find.outputs.dir }}
         run: npm run build
 
       - name: Sync web app to Android
+        working-directory: ${{ steps.find.outputs.dir }}
         run: npx cap sync android
 
       - name: Build debug APK
-        working-directory: All-in-one-downloader-/android
+        working-directory: ${{ steps.find.outputs.dir }}/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
@@ -57,4 +69,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: All-in-one-downloader-/android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.find.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
