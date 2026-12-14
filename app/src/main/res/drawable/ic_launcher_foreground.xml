@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_getit_icon_1797242063389"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bold white download arrow centered in 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28C56.76,28 59,30.24 59,33V52.59L66.88,44.71C68.83,42.76 72,42.76 73.95,44.71C75.9,46.66 75.9,49.83 73.95,51.78L57.54,68.19C55.58,70.14 52.42,70.14 50.46,68.19L34.05,51.78C32.1,49.83 32.1,46.66 34.05,44.71C36,42.76 39.17,42.76 41.12,44.71L49,52.59V33C49,30.24 51.24,28 54,28ZM34,74H74C76.76,74 79,76.24 79,79C79,81.76 76.76,84 74,84H34C31.24,84 29,81.76 29,79C29,76.24 31.24,74 34,74Z" />
+</vector>

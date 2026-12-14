@@ -341,13 +341,17 @@ class GetItViewModel(application: Application) : AndroidViewModel(application) {
         _browserTabs.update { tabs ->
             tabs.map { tab ->
                 if (tab.id == tabId) {
+                    val nextUrl = url ?: tab.url
+                    val nextTitle = title?.ifBlank { tab.title } ?: tab.title
+                    val isYouTube = UrlPolicyValidator.isYouTubeUrlOrSearch(nextUrl, nextTitle)
                     tab.copy(
-                        url = url ?: tab.url,
-                        title = title?.ifBlank { tab.title } ?: tab.title,
+                        url = nextUrl,
+                        title = nextTitle,
                         isLoading = isLoading ?: tab.isLoading,
                         loadProgress = progress ?: tab.loadProgress,
                         canGoBack = canGoBack ?: tab.canGoBack,
-                        canGoForward = canGoForward ?: tab.canGoForward
+                        canGoForward = canGoForward ?: tab.canGoForward,
+                        detectedFiles = if (isYouTube) emptyList() else tab.detectedFiles
                     )
                 } else tab
             }
@@ -361,12 +365,15 @@ class GetItViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onMediaDetectedInTab(tabId: String, file: DetectedMediaFile) {
-        if (UrlPolicyValidator.isBlockedSite(file.url) || UrlPolicyValidator.isBlockedExecutable(file.url, file.mimeType)) {
+        if (UrlPolicyValidator.isYouTubeUrlOrSearch(file.url) || UrlPolicyValidator.isBlockedExecutable(file.url, file.mimeType)) {
             return
         }
         _browserTabs.update { tabs ->
             tabs.map { tab ->
-                if (tab.id == tabId && tab.detectedFiles.none { it.url == file.url }) {
+                if (tab.id == tabId &&
+                    !UrlPolicyValidator.isYouTubeUrlOrSearch(tab.url, tab.title) &&
+                    tab.detectedFiles.none { it.url == file.url }
+                ) {
                     tab.copy(detectedFiles = tab.detectedFiles + file)
                 } else tab
             }
@@ -415,8 +422,7 @@ class GetItViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestStartDownload(request: PendingDownloadRequest) {
-        if (UrlPolicyValidator.isBlockedSite(request.url)) {
-            emitMessage("This site is not supported.")
+        if (UrlPolicyValidator.isYouTubeUrlOrSearch(request.url)) {
             return
         }
         if (UrlPolicyValidator.isBlockedExecutable(request.fileName, request.mimeType)) {

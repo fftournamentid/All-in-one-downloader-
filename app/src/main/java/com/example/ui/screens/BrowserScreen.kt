@@ -21,6 +21,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -94,12 +95,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.R
 import com.example.data.local.GetItRepository
 import com.example.data.model.BrowserTabState
 import com.example.data.model.DetectedMediaFile
@@ -148,6 +151,7 @@ fun BrowserScreen(
 
     // Keep one WebView instance per open browser tab so switching tabs preserves pages smoothly
     val webViews = remember { mutableStateMapOf<String, WebView>() }
+    val tabHasYouTubeResults = remember { mutableStateMapOf<String, Boolean>() }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -163,6 +167,7 @@ fun BrowserScreen(
         val deadIds = webViews.keys.filter { it !in aliveIds }
         deadIds.forEach { id ->
             webViews.remove(id)?.let { wv -> destroyWebViewSafely(wv) }
+            tabHasYouTubeResults.remove(id)
         }
     }
 
@@ -339,11 +344,20 @@ fun BrowserScreen(
                                     .background(Color(shortcut.colorHex)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = shortcut.badgeText,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
-                                )
+                                val logoRes = shortcutLogoDrawable(shortcut)
+                                if (logoRes != null) {
+                                    Image(
+                                        painter = painterResource(id = logoRes),
+                                        contentDescription = shortcut.title,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = shortcut.badgeText,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -570,49 +584,66 @@ fun BrowserScreen(
                         onRecordHistory = onRecordHistory,
                         onMediaDetected = onMediaDetected,
                         onClearDetected = onClearDetectedMedia,
+                        onYouTubeContentDetected = { tabId, hasYouTube ->
+                            tabHasYouTubeResults[tabId] = hasYouTube
+                        },
                         onBlockedSite = { msg ->
                             onBlockedSiteToast(msg)
                             onReturnHome()
                         }
                     )
 
-                    // Floating Download Button — lights up when direct files are detected
-                    val detectedCount = activeTab.detectedFiles.size
-                    val fabColor by animateColorAsState(
-                        targetValue = if (detectedCount > 0) BrandRed else MaterialTheme.colorScheme.surfaceVariant,
-                        label = "fab_color"
-                    )
-                    val fabContentColor by animateColorAsState(
-                        targetValue = if (detectedCount > 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "fab_icon_color"
-                    )
+                    // Completely hide floating download button on YouTube URLs or YouTube search results
+                    val isYouTubeContext = UrlPolicyValidator.isYouTubeUrlOrSearch(activeTab.url, activeTab.title) ||
+                        (tabHasYouTubeResults[activeTab.id] == true)
+                    val safeDetectedFiles = remember(activeTab.detectedFiles, isYouTubeContext) {
+                        if (isYouTubeContext) emptyList()
+                        else activeTab.detectedFiles.filterNot { UrlPolicyValidator.isYouTubeUrlOrSearch(it.url) }
+                    }
+                    LaunchedEffect(isYouTubeContext) {
+                        if (isYouTubeContext) {
+                            showDetectedSheet = false
+                        }
+                    }
 
-                    FloatingActionButton(
-                        onClick = { showDetectedSheet = true },
-                        containerColor = fabColor,
-                        contentColor = fabContentColor,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(20.dp)
-                            .testTag("browser_download_fab")
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (detectedCount > 0) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.onBackground,
-                                        contentColor = MaterialTheme.colorScheme.background
-                                    ) {
-                                        Text(text = "$detectedCount")
+                    if (!isYouTubeContext) {
+                        val detectedCount = safeDetectedFiles.size
+                        val fabColor by animateColorAsState(
+                            targetValue = if (detectedCount > 0) BrandRed else MaterialTheme.colorScheme.surfaceVariant,
+                            label = "fab_color"
+                        )
+                        val fabContentColor by animateColorAsState(
+                            targetValue = if (detectedCount > 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            label = "fab_icon_color"
+                        )
+
+                        FloatingActionButton(
+                            onClick = { showDetectedSheet = true },
+                            containerColor = fabColor,
+                            contentColor = fabContentColor,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(20.dp)
+                                .testTag("browser_download_fab")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (detectedCount > 0) {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.onBackground,
+                                            contentColor = MaterialTheme.colorScheme.background
+                                        ) {
+                                            Text(text = "$detectedCount")
+                                        }
                                     }
                                 }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Detected downloadable files"
+                                )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = "Detected downloadable files"
-                            )
                         }
                     }
                 }
@@ -620,8 +651,14 @@ fun BrowserScreen(
         }
     }
 
-    // Detected Media Bottom Sheet
-    if (showDetectedSheet) {
+    // Detected Media Bottom Sheet (never shown on YouTube pages or YouTube search results)
+    val isYouTubeSheetBlocked = UrlPolicyValidator.isYouTubeUrlOrSearch(activeTab.url, activeTab.title) ||
+        (tabHasYouTubeResults[activeTab.id] == true)
+    val sheetDetectedFiles = remember(activeTab.detectedFiles, isYouTubeSheetBlocked) {
+        if (isYouTubeSheetBlocked) emptyList()
+        else activeTab.detectedFiles.filterNot { UrlPolicyValidator.isYouTubeUrlOrSearch(it.url) }
+    }
+    if (showDetectedSheet && !isYouTubeSheetBlocked) {
         ModalBottomSheet(
             onDismissRequest = { showDetectedSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -643,8 +680,8 @@ fun BrowserScreen(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = if (activeTab.detectedFiles.isEmpty()) "No direct files detected on this page yet"
-                            else "${activeTab.detectedFiles.size} direct file(s) found",
+                            text = if (sheetDetectedFiles.isEmpty()) "No direct files detected on this page yet"
+                            else "${sheetDetectedFiles.size} direct file(s) found",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -655,7 +692,7 @@ fun BrowserScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
 
-                if (activeTab.detectedFiles.isEmpty()) {
+                if (sheetDetectedFiles.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -674,7 +711,7 @@ fun BrowserScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 28.dp)
                     ) {
-                        items(activeTab.detectedFiles, key = { it.url }) { file ->
+                        items(sheetDetectedFiles, key = { it.url }) { file ->
                             GetItCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
@@ -878,6 +915,7 @@ private fun BrowserWebViewContainer(
     onRecordHistory: (String, String) -> Unit,
     onMediaDetected: (String, DetectedMediaFile) -> Unit,
     onClearDetected: (String) -> Unit,
+    onYouTubeContentDetected: (String, Boolean) -> Unit,
     onBlockedSite: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -959,31 +997,41 @@ private fun BrowserWebViewContainer(
                         val trimmed = foundUrl.trim()
                         if (UrlPolicyValidator.isValidHttpUrl(trimmed) &&
                             UrlPolicyValidator.isDirectFileUrl(trimmed) &&
-                            !UrlPolicyValidator.isBlockedSite(trimmed) &&
+                            !UrlPolicyValidator.isYouTubeUrlOrSearch(trimmed) &&
                             !UrlPolicyValidator.isBlockedExecutable(trimmed)
                         ) {
                             val name = GetItRepository.sanitizeFileName(trimmed)
                             val mime = UrlPolicyValidator.inferMimeType(name)
                             val cat = UrlPolicyValidator.inferCategory(mime, name)
                             post {
-                                onMediaDetected(
-                                    tab.id,
-                                    DetectedMediaFile(
-                                        url = trimmed,
-                                        fileName = name,
-                                        mimeType = mime,
-                                        category = cat
+                                if (!UrlPolicyValidator.isYouTubeUrlOrSearch(url.orEmpty(), title.orEmpty())) {
+                                    onMediaDetected(
+                                        tab.id,
+                                        DetectedMediaFile(
+                                            url = trimmed,
+                                            fileName = name,
+                                            mimeType = mime,
+                                            category = cat
+                                        )
                                     )
-                                )
+                                }
                             }
+                        }
+                    }
+                    @JavascriptInterface
+                    fun onYouTubeResultsDetected() {
+                        post {
+                            onYouTubeContentDetected(tab.id, true)
+                            onClearDetected(tab.id)
                         }
                     }
                 }
                 addJavascriptInterface(jsBridge, "GetItMediaBridge")
 
                 setDownloadListener(DownloadListener { dlUrl, _, contentDisposition, mimeType, contentLength ->
-                    if (UrlPolicyValidator.isBlockedSite(dlUrl)) {
-                        post { onBlockedSite("This site is not supported.") }
+                    if (UrlPolicyValidator.isYouTubeUrlOrSearch(dlUrl) ||
+                        UrlPolicyValidator.isYouTubeUrlOrSearch(url.orEmpty(), title.orEmpty())
+                    ) {
                         return@DownloadListener
                     }
                     if (UrlPolicyValidator.isBlockedExecutable(dlUrl, mimeType ?: "")) return@DownloadListener
@@ -1052,7 +1100,7 @@ private fun BrowserWebViewContainer(
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         val reqUrl = request?.url?.toString()
                         if (reqUrl != null && UrlPolicyValidator.isDirectFileUrl(reqUrl) &&
-                            !UrlPolicyValidator.isBlockedSite(reqUrl) &&
+                            !UrlPolicyValidator.isYouTubeUrlOrSearch(reqUrl) &&
                             !UrlPolicyValidator.isBlockedExecutable(reqUrl)
                         ) {
                             val name = GetItRepository.sanitizeFileName(reqUrl)
@@ -1064,15 +1112,17 @@ private fun BrowserWebViewContainer(
                                 name.endsWith(".zip", true)
                             ) {
                                 view?.post {
-                                    onMediaDetected(
-                                        tab.id,
-                                        DetectedMediaFile(
-                                            url = reqUrl,
-                                            fileName = name,
-                                            mimeType = mime,
-                                            category = cat
+                                    if (!UrlPolicyValidator.isYouTubeUrlOrSearch(view.url.orEmpty(), view.title.orEmpty())) {
+                                        onMediaDetected(
+                                            tab.id,
+                                            DetectedMediaFile(
+                                                url = reqUrl,
+                                                fileName = name,
+                                                mimeType = mime,
+                                                category = cat
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -1082,9 +1132,12 @@ private fun BrowserWebViewContainer(
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         if (url != null && UrlPolicyValidator.isBlockedSite(url)) {
                             view?.stopLoading()
+                            onYouTubeContentDetected(tab.id, true)
+                            onClearDetected(tab.id)
                             onBlockedSite("This site is not supported.")
                             return
                         }
+                        onYouTubeContentDetected(tab.id, UrlPolicyValidator.isYouTubeUrlOrSearch(url.orEmpty()))
                         onClearDetected(tab.id)
                         onUpdateMeta(tab.id, url, view?.title, true, 15, view?.canGoBack(), view?.canGoForward())
                     }
@@ -1094,24 +1147,38 @@ private fun BrowserWebViewContainer(
                         onUpdateMeta(tab.id, url, view?.title, false, 100, view?.canGoBack(), view?.canGoForward())
                         if (url != null && url.startsWith("http")) {
                             onRecordHistory(view?.title ?: url, url)
-                            view?.evaluateJavascript(
-                                """
-                                (function(){
-                                  try {
-                                    var els = document.querySelectorAll('video[src], audio[src], source[src], a[href]');
-                                    var seen = {};
-                                    for (var i = 0; i < els.length && Object.keys(seen).length < 15; i++) {
-                                      var u = els[i].src || els[i].href;
-                                      if (u && !seen[u] && /\.(mp4|webm|mp3|m4a|wav|pdf|zip|jpg|jpeg|png|webp)(\?|#|$)/i.test(u)) {
-                                        seen[u] = true;
-                                        window.GetItMediaBridge.onLinkDiscovered(u);
-                                      }
-                                    }
-                                  } catch(e) {}
-                                })();
-                                """.trimIndent(),
-                                null
-                            )
+                            if (!UrlPolicyValidator.isYouTubeUrlOrSearch(url, view?.title.orEmpty())) {
+                                view?.evaluateJavascript(
+                                    """
+                                    (function(){
+                                      try {
+                                        var host = (location.hostname || '').toLowerCase();
+                                        var path = (location.pathname || '').toLowerCase();
+                                        var isSearchPage = /(google\.|bing\.com|duckduckgo\.com|yahoo\.com|search\.brave\.com|yandex\.)/i.test(host) && (path.indexOf('search') !== -1 || location.search.indexOf('q=') !== -1 || location.search.indexOf('p=') !== -1);
+                                        var hasYtIframe = !!document.querySelector('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"], iframe[src*="youtu.be"]');
+                                        var hasYtSearchResult = isSearchPage && !!document.querySelector('a[href*="youtube.com"], a[href*="youtu.be"], img[src*="ytimg.com"]');
+                                        if (hasYtIframe || hasYtSearchResult) {
+                                          window.GetItMediaBridge.onYouTubeResultsDetected();
+                                          return;
+                                        }
+                                        var els = document.querySelectorAll('video[src], audio[src], source[src], a[href]');
+                                        var seen = {};
+                                        for (var i = 0; i < els.length && Object.keys(seen).length < 15; i++) {
+                                          var u = els[i].src || els[i].href;
+                                          if (u && !seen[u] && !/(youtube\.com|youtu\.be|googlevideo|ytimg)/i.test(u) && /\.(mp4|webm|mp3|m4a|wav|pdf|zip|jpg|jpeg|png|webp)(\?|#|$)/i.test(u)) {
+                                            seen[u] = true;
+                                            window.GetItMediaBridge.onLinkDiscovered(u);
+                                          }
+                                        }
+                                      } catch(e) {}
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            } else {
+                                onYouTubeContentDetected(tab.id, true)
+                                onClearDetected(tab.id)
+                            }
                         }
                     }
                 }
@@ -1208,3 +1275,19 @@ private fun AddShortcutDialog(
         }
     )
 }
+
+private fun shortcutLogoDrawable(shortcut: ShortcutEntity): Int? {
+    val host = runCatching { URI(shortcut.url).host?.lowercase() }.getOrNull().orEmpty()
+    val title = shortcut.title.trim().lowercase()
+    return when {
+        host.contains("facebook.com") || title == "facebook" -> R.drawable.ic_logo_facebook
+        host.contains("instagram.com") || title == "instagram" -> R.drawable.ic_logo_instagram
+        host.contains("vimeo.com") || title == "vimeo" -> R.drawable.ic_logo_vimeo
+        host.contains("dailymotion.com") || title == "dailymotion" -> R.drawable.ic_logo_dailymotion
+        host.contains("tiktok.com") || title == "tiktok" -> R.drawable.ic_logo_tiktok
+        host == "x.com" || host.endsWith(".x.com") || host.contains("twitter.com") || title == "twitter" || title == "x" -> R.drawable.ic_logo_x
+        host.contains("whatsapp.com") || title == "whatsapp" -> R.drawable.ic_logo_whatsapp
+        else -> null
+    }
+}
+

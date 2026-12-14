@@ -64,7 +64,10 @@ object UrlPolicyValidator {
         "youtu.be",
         "youtube-nocookie.com",
         "www.youtube-nocookie.com",
-        "googlevideo.com"
+        "googlevideo.com",
+        "ytimg.com",
+        "i.ytimg.com",
+        "youtubei.googleapis.com"
     )
 
     private val blockedExecutableExts = setOf("apk", "dex", "jar", "so", "xapk", "apks")
@@ -77,8 +80,35 @@ object UrlPolicyValidator {
     val allDirectExtensions: Set<String> = videoExts + audioExts + imageExts + docExts
 
     fun isBlockedSite(url: String): Boolean {
-        val host = runCatching { Uri.parse(url.trim()).host?.lowercase(Locale.US) }.getOrNull() ?: return false
-        return blockedHosts.any { blocked -> host == blocked || host.endsWith(".$blocked") }
+        val trimmed = url.trim()
+        val lower = trimmed.lowercase(Locale.US)
+        val host = runCatching { Uri.parse(trimmed).host?.lowercase(Locale.US) }.getOrNull()
+        if (host != null && blockedHosts.any { blocked -> host == blocked || host.endsWith(".$blocked") }) {
+            return true
+        }
+        return lower.contains("youtube.com") || lower.contains("youtu.be/") || lower.endsWith("youtu.be")
+    }
+
+    fun isYouTubeUrlOrSearch(url: String, pageTitle: String = ""): Boolean {
+        val lowerUrl = url.trim().lowercase(Locale.US)
+        val lowerTitle = pageTitle.trim().lowercase(Locale.US)
+        if (isBlockedSite(url)) return true
+        if (lowerUrl.contains("youtube") || lowerUrl.contains("youtu.be") ||
+            lowerUrl.contains("googlevideo") || lowerUrl.contains("ytimg")
+        ) {
+            return true
+        }
+        if (lowerTitle.contains("youtube") || lowerTitle.contains("youtu.be")) {
+            return true
+        }
+        val queryParam = runCatching {
+            val uri = Uri.parse(url.trim())
+            listOf("q", "query", "p", "search_query", "text")
+                .mapNotNull { key -> uri.getQueryParameter(key) }
+                .joinToString(" ")
+                .lowercase(Locale.US)
+        }.getOrDefault("")
+        return queryParam.contains("youtube") || queryParam.contains("youtu.be")
     }
 
     fun isValidHttpUrl(url: String): Boolean {
