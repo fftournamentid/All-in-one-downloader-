@@ -1,0 +1,6 @@
+{
+  "name": "GetIt",
+  "description": "Simple, fast file and media downloader with a built-in browser, offline player, and private vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
